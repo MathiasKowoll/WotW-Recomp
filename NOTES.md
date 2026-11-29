@@ -47,6 +47,17 @@ null with -nographics; the game was not made to run without graphics. lib_burst_
 this build (Burst falls back to the IL2CPP code). WMI (CoCreateInstance WbemLocator) is refused; Unity takes its
 fallback for the hardware description.
 
+**Input, audio, frame rate (2026-11-29):** keyboard drives the menus and moves the character (WASD; the arrow
+keys only work in menus). Audio plays: the game's Wwise output device is Microsoft Spatial Sound (MSSpatial.dll,
+plugin 0xAA1137), now translated; it fails without Windows Sonic and Wwise falls back to its System sink on WASAPI
+(without the DLL Wwise stayed on a silent dummy sink). Frame rate at 4114x2408 (fullscreen-size window, no vsync):
+intro ~110 fps, main menu and prologue ~63, Inkwater Marsh gameplay ~100-110. RT_INPUT_SCRIPT + shot= drives it
+without a person (timing-sensitive: a slower start shifts every key).
+Open: Ori himself is not seen in the screenshots (the camera follows the keys; a cyan glow sits at the bottom
+under the HUD, so he may be framed off). The prologue's first scene did not advance in 90 s once (with an empty
+slot); later runs loaded the save that "skip prologue" made. -disable-gpu-skinning did not make Ori appear.
+The Moon Studios logo is an MP4 (Media Foundation is missing: Unity logs it and skips it).
+
 ## Next
 1. Play: input (keyboard, XInput pad), audio (Wwise -> WASAPI), menus, save files; frame rate and frame pacing.
    A native DXVK with a COM bridge stays an option if the translated one is too slow.
