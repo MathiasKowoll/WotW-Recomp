@@ -14,7 +14,7 @@ NATIVE    = native.txt
 PATCHES   = patches.txt
 BUILD    ?= build
 # the two translated DLLs below, linked whole (set before recomp.mk: its link rule lists them as prerequisites)
-PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface
+PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface dxgi d3d11
 EXTRA_LIBS_FORCE = $(BUILD)/libunityplayer.a $(BUILD)/libgameassembly.a $(foreach p,$(PLUGINS),$(BUILD)/lib$(p).a)
 include $(FW)/recomp.mk
 
@@ -40,3 +40,16 @@ $(eval $(call MODULE_RULES,aktremolo,orig_aktremolo.dll,gen_aktremolo,--rebase 1
 $(eval $(call MODULE_RULES,xinputinterface,orig_xinputinterface.dll,gen_xinputinterface,--rebase 167480000,))
 gen-plugins: $(foreach p,$(PLUGINS),gen-$(p))
 .PHONY: gen-plugins
+
+# D3D11: DXVK (the framework's third_party/dxvk) cross-built as Windows x64 DLLs and translated like the game's own
+# DLLs; its Vulkan calls go to the runtime's vulkan-1.dll (KosmicKrisp). Unity loads d3d11.dll and dxgi.dll by bare
+# name, and the runtime finds them in RT_MODULE_DIR (run.sh points it at dxvk/).
+DXVK_W64 = $(BUILD)/dxvk-win64
+dxvk-win64:
+	@test -d $(DXVK_W64) || meson setup $(DXVK_W64) $(FW)/third_party/dxvk --cross-file $(FW)/third_party/dxvk/build-win64.txt \
+	    --buildtype=release -Denable_d3d8=false -Denable_d3d9=false -Denable_d3d10=false
+	ninja -C $(DXVK_W64)
+	mkdir -p dxvk && cp $(DXVK_W64)/src/dxgi/dxgi.dll $(DXVK_W64)/src/d3d11/d3d11.dll dxvk/
+.PHONY: dxvk-win64
+$(eval $(call MODULE_RULES,dxgi,dxvk/dxgi.dll,gen_dxgi,--rebase 167600000,))
+$(eval $(call MODULE_RULES,d3d11,dxvk/d3d11.dll,gen_d3d11,--rebase 168600000,))

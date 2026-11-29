@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
 limit=${1:-90}; shift; name=${RUN_NAME:-run}
 mkdir -p runs
+export RT_MODULE_DIR="${RT_MODULE_DIR:-$PWD/dxvk}"   # DXVK d3d11.dll and dxgi.dll (make dxvk-win64)
 build/boot orig.exe "$G" "$@" > runs/$name.out 2>&1 &
 pid=$!; n=0
 while kill -0 $pid 2>/dev/null && [ $n -lt $limit ]; do sleep 1; n=$((n+1)); done

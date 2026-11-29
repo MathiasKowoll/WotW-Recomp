@@ -4,7 +4,12 @@ Framework: the fork's branch `wotw-port`, worktree `../Recomp-Framework-wotw`. S
 `~/Development/Vp9/session-work/wotw-port`).
 
 ## Running
-`./run.sh <seconds> -batchmode -nographics -logFile -` starts `build/boot` against the Steam copy and stops it after
+`make dxvk-win64` cross-builds DXVK (MinGW) into dxvk/; `make gen-dxgi gen-d3d11` translates it. `make kosmickrisp`
+builds the Vulkan driver into build/kosmickrisp (the recipe copies the loader from /usr/local, which this Mac does not
+have: copy /opt/homebrew/lib/libvulkan.1.dylib there by hand and write kosmickrisp_icd.json; the driver links
+Homebrew's SPIRV-Tools dylibs, fine for a dev build, not for a package).
+`./run.sh <seconds> -force-d3d11 -logFile -` starts the game with graphics; `-batchmode -nographics` without.
+`./run.sh <seconds> ...` starts `build/boot` against the Steam copy and stops it after
 the given time. Unity's log goes to `runs/<RUN_NAME>.out`; the runtime's log is copied to `runs/<RUN_NAME>.rt.log`.
 `RT_WATCHDOG=<s>` logs every guest thread's native and guest stack every s seconds (SIGUSR2 to each thread).
 `RT_FIXED_LAYOUT=1` skips the runtime's re-exec (for a debugger).
@@ -27,6 +32,13 @@ the given time. Unity's log goes to `runs/<RUN_NAME>.out`; the runtime's log is 
 - shell32: DllGetVersion; FOLDERID_LocalAppDataLow (Unity's persistentDataPath).
 
 ## Where it stands
+**First picture (2026-11-29):** D3D11 through DXVK 3.1.1 (third_party/dxvk) cross-built with MinGW as Windows DLLs
+and translated as modules (dxgi at 0x167600000, d3d11 at 0x168600000); its Vulkan calls go to the runtime's
+vulkan-1.dll on KosmicKrisp. The intro scene renders in a window and the game runs 90 s without a fault. The runtime
+needed MinGW's UCRT imports, D3DKMT / display-config "not supported", and PEB ProcessParameters (MSVC's CRT reads
+its Flags in _beginthreadex). MinGW C++ exceptions (RtlUnwindEx) are not supported: if DXVK throws, it aborts.
+
+Before that, without graphics:
 Boots with -batchmode -nographics into Unity 2018.4.24f1 with the null graphics device: IL2CPP starts, the GC
 starts, the job system's threads run, the first scenes load and managed code runs (exceptions thrown and caught).
 grdkWrapper.dll (Xbox GDK) is missing and the game disables that path itself. Wwise loads. After about 10 s
@@ -36,7 +48,7 @@ this build (Burst falls back to the IL2CPP code). WMI (CoCreateInstance WbemLoca
 fallback for the hardware description.
 
 ## Next
-1. D3D11 + DXGI through native DXVK on KosmicKrisp (the win32 target builds DXVK's d3d9 natively already): a COM
-   bridge for ID3D11Device/DeviceContext/resources and IDXGIFactory/SwapChain. Then run without -nographics.
+1. Play: input (keyboard, XInput pad), audio (Wwise -> WASAPI), menus, save files; frame rate and frame pacing.
+   A native DXVK with a COM bridge stays an option if the translated one is too slow.
 2. The GC under load: SuspendThread/GetThreadContext are in place; watch for objects freed too early.
 3. Installer like DOOM-Recomp (the user asked for one): build on the user's Mac from their own copy.
