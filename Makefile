@@ -14,7 +14,7 @@ NATIVE    = native.txt
 PATCHES   = patches.txt
 BUILD    ?= build
 # the two translated DLLs below, linked whole (set before recomp.mk: its link rule lists them as prerequisites)
-PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface dxgi d3d11
+PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface msspatial dxgi d3d11
 EXTRA_LIBS_FORCE = $(BUILD)/libunityplayer.a $(BUILD)/libgameassembly.a $(foreach p,$(PLUGINS),$(BUILD)/lib$(p).a)
 include $(FW)/recomp.mk
 
@@ -38,6 +38,9 @@ $(eval $(call MODULE_RULES,aksynthone,orig_aksynthone.dll,gen_aksynthone,--rebas
 $(eval $(call MODULE_RULES,aktimestretch,orig_aktimestretch.dll,gen_aktimestretch,--rebase 167420000,))
 $(eval $(call MODULE_RULES,aktremolo,orig_aktremolo.dll,gen_aktremolo,--rebase 167450000,))
 $(eval $(call MODULE_RULES,xinputinterface,orig_xinputinterface.dll,gen_xinputinterface,--rebase 167480000,))
+# Microsoft Spatial Sound, the game's Wwise output device: it fails without Windows Sonic and Wwise falls back to its
+# System sink (WASAPI); without the DLL at all, Wwise stays on its silent dummy sink
+$(eval $(call MODULE_RULES,msspatial,orig_msspatial.dll,gen_msspatial,--rebase 1674a0000,))
 gen-plugins: $(foreach p,$(PLUGINS),gen-$(p))
 .PHONY: gen-plugins
 

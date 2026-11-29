@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
 limit=${1:-90}; shift; name=${RUN_NAME:-run}
 mkdir -p runs
+export DXVK_LOG_PATH="${DXVK_LOG_PATH:-none}"   # DXVK writes its logs next to the exe otherwise: the Steam folder
 export RT_MODULE_DIR="${RT_MODULE_DIR:-$PWD/dxvk}"   # DXVK d3d11.dll and dxgi.dll (make dxvk-win64)
 build/boot orig.exe "$G" "$@" > runs/$name.out 2>&1 &
 pid=$!; n=0
