@@ -1,0 +1,9 @@
+/orig*.exe
+/orig*.dll
+/gen/
+/gen_*/
+/build*/
+/.venv/
+/pgo/
+*.log
+/runs/

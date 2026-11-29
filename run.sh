@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Start the port from the build folder against the Steam copy, for at most $1 seconds (default 90); extra arguments
+# go to the game. Output: runs/<name>.out (stdout and stderr) and ~/Library/Logs/OriWotW-recomp.log (runtime log).
+cd "$(dirname "$0")"
+G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
+limit=${1:-90}; shift; name=${RUN_NAME:-run}
+mkdir -p runs
+build/boot orig.exe "$G" "$@" > runs/$name.out 2>&1 &
+pid=$!; n=0
+while kill -0 $pid 2>/dev/null && [ $n -lt $limit ]; do sleep 1; n=$((n+1)); done
+if kill -0 $pid 2>/dev/null; then echo "still running after ${n}s: stopped"; kill $pid; sleep 2; kill -9 $pid 2>/dev/null; else wait $pid; echo "exit $? after ${n}s"; fi
+cp ~/Library/Logs/OriWotW-recomp.log runs/$name.rt.log 2>/dev/null
