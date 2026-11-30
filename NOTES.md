@@ -53,9 +53,15 @@ plugin 0xAA1137), now translated; it fails without Windows Sonic and Wwise falls
 (without the DLL Wwise stayed on a silent dummy sink). Frame rate at 4114x2408 (fullscreen-size window, no vsync):
 intro ~110 fps, main menu and prologue ~63, Inkwater Marsh gameplay ~100-110. RT_INPUT_SCRIPT + shot= drives it
 without a person (timing-sensitive: a slower start shifts every key).
-Open: Ori himself is not seen in the screenshots (the camera follows the keys; a cyan glow sits at the bottom
-under the HUD, so he may be framed off). The prologue's first scene did not advance in 90 s once (with an empty
-slot); later runs loaded the save that "skip prologue" made. -disable-gpu-skinning did not make Ori appear.
+Ori was not drawn: with PlayerSettings.gpuSkinning on, Unity's D3D11 player skins with stream output (point-list
+draws into a stream-out buffer; no extra compute shaders run), DXVK needs VK_EXT_transform_feedback for that and
+KosmicKrisp does not expose it, so every skinned mesh came out empty. game.c turns gpuSkinning off as the game reads
+globalgamemanagers (rt_game.file_patches, anchored on the string before it; the Steam copy is untouched) and Unity
+skins on the CPU: Ori is drawn. (-disable-gpu-skinning is not a flag this Unity knows.) Transform feedback in
+KosmicKrisp would bring GPU skinning back. The "referenced script is missing" warnings are components whose script
+is null in the data itself (same on Windows), not lookup failures (checked with RT_IL2CPP_TRACE).
+The prologue's first scene did not advance in 90 s once (with an empty slot); later runs loaded the save that
+"skip prologue" made.
 The Moon Studios logo is an MP4 (Media Foundation is missing: Unity logs it and skips it).
 
 ## Next

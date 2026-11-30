@@ -1,6 +1,14 @@
 // Ori and the Will of the Wisps: settings for Recomp-Framework (see runtime/game.h).
 #include "game.h"
 
+// PlayerSettings.gpuSkinning (the byte after macAppStoreCategory) off: on D3D11 Unity skins with stream output,
+// which KosmicKrisp does not have (no VK_EXT_transform_feedback), so Ori and every skinned character were not drawn.
+// Unity then skins on the CPU.
+static const RtFilePatch file_patches[] = {
+    { "oriwotw_Data/globalgamemanagers", "public.app-category.games", 1, 0, 0x01, 0x00, "PlayerSettings.gpuSkinning off" },
+    { 0 }
+};
+
 const RtGame rt_game = {
     .name = "Ori and the Will of the Wisps",
     .exe = "oriwotw.exe",
@@ -12,5 +20,6 @@ const RtGame rt_game = {
     .steam_app_id = 1057090,
     .relaunch_prefix = "oriwotw",
     .computer_name = "MAC",
-    .windows_env = 1,              // Unity keeps its player log and preferences under %USERPROFILE%\AppData\LocalLow
+    .windows_env = 1,
+    .file_patches = file_patches,              // Unity keeps its player log and preferences under %USERPROFILE%\AppData\LocalLow
 };
