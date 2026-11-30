@@ -2,14 +2,14 @@
 #   ln -s "<...>/Ori and the Will of the Wisps/oriwotw.exe" orig.exe
 #   ln -s "<...>/UnityPlayer.dll" orig_unityplayer.dll ; ln -s "<...>/GameAssembly.dll" orig_gameassembly.dll
 #   make gen gen-unityplayer gen-gameassembly && make -j10 boot
-# The framework is the user's fork, branch wotw-port.
-FW        = ../Recomp-Framework-wotw
+# The framework: the fork's branch wotw-port (../Recomp-Framework-wotw), or framework/ in the installer's copy (FW=framework).
+FW       ?= ../Recomp-Framework-wotw
 PYTHON    = .venv/bin/python
 GAME_EXE  = orig.exe
 APP_NAME  = OriWotW
 APP_DISPLAY = Ori and the Will of the Wisps
 BUNDLE_ID = io.github.mathiaskowoll.oriwotw-recomp
-GAME_SRC  = game.c
+GAME_SRC  = game.c cloud_ori.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 BUILD    ?= build
@@ -66,3 +66,12 @@ dxvk/d3d11warm.dll: tools/d3d11warm/d3d11warm.c
 	@mkdir -p dxvk
 	x86_64-w64-mingw32-gcc -O2 -Wall -Wno-missing-braces -shared -static-libgcc -o $@ $<
 $(eval $(call MODULE_RULES,d3d11warm,dxvk/d3d11warm.dll,gen_d3d11warm,--rebase 169800000,))
+
+# Steam Play: Play on the game's own Steam entry starts the app (framework/tools/nsr.py, NightSight Recomp); saves then
+# go to the folder Steam syncs with the Windows release (cloud_ori.c)
+APP_PATH ?= $(CURDIR)/$(BUILD)/$(APP_NAME).app
+steam-play:
+	python3 $(FW)/tools/nsr.py install
+	python3 $(FW)/tools/nsr.py add --appid 1057090 --app "$(APP_PATH)" --pass-paths --exe 'oriwotw*.exe' \
+	    --force-exe oriwotw.exe --name "Ori and the Will of the Wisps"
+.PHONY: steam-play

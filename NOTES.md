@@ -64,6 +64,26 @@ The prologue's first scene did not advance in 90 s once (with an empty slot); la
 "skip prologue" made.
 The Moon Studios logo is an MP4 (Media Foundation is missing: Unity logs it and skips it).
 
+**Shader stutter and the warm-up (2026-11-29 night).** KosmicKrisp compiles a pipeline when a draw first needs it:
+~0.7 ms when Metal's shader cache already holds its functions, 150-700 ms cold (a 35 s freeze entering a new area with
+cold caches). KK bakes the vertex layout into the vertex function and blending + render-target formats into the
+fragment function, so the cost is per combination, not per shader: a D3D11 game does not declare its combinations
+(a DX12/Vulkan game like DOOM does), so a list is needed. Two layers:
+- Framework vkwarm.c records every Vulkan pipeline the game creates (data folder vk-pipelines.bin) and creates them
+  again at each start on background threads, inside the game's process (Metal's cache is per bundle id).
+- tools/d3d11warm: our own Windows DLL, translated like DXVK, run instead of the game (RT_RUN_MODULE): it draws every
+  line of a D3D11 combination plan on 16 devices, so DXVK + KK compile them all ahead of play. The plan is
+  macprotips' Ori Shader Warmer list (89,859 combinations from the whole game), fetched at install with its DXBC
+  extractor (no licence: never shipped); scripts/compile_shaders.sh does it (step 7 of scripts/build.sh). Metal's
+  compiler service is the bottleneck (~13 cores busy): about 45 combinations/s on an M4 Max.
+- Saves with NSR: cloud_ori.c links C:\users\Player\AppData\Local\Ori and the Will of The Wisps to the NotProton
+  prefix Steam syncs with Windows (compatdata/1057090/pfx/.../AppData/Local), only when the game is registered with
+  NSR (`make steam-play`, or the installer's option); earlier local saves are merged file by file (newer wins,
+  replaced ones kept). Not yet tried: this Mac's local saves are test saves from scripted runs, which would win.
+- Installer: setup/macos (Installer.swift, build_installer.sh: adapted from DOOM-Recomp's, MIT), scripts/build.sh
+  (7 steps), prebuilt/ in the DMG (KosmicKrisp via `make kosmickrisp-stage`, which bundles Homebrew's
+  libSPIRV-Tools when the SDK's static one is missing; DXVK and d3d11warm DLLs).
+
 ## Next
 1. Play: input (keyboard, XInput pad), audio (Wwise -> WASAPI), menus, save files; frame rate and frame pacing.
    A native DXVK with a COM bridge stays an option if the translated one is too slow.

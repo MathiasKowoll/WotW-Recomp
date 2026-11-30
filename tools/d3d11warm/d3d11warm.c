@@ -49,6 +49,7 @@ typedef struct {
     struct { int fmt, samples; ID3D11Texture2D *tex; ID3D11RenderTargetView *rtv; } rt[64]; int nrt;
     struct { int fmt, samples; ID3D11Texture2D *tex; ID3D11DepthStencilView *dsv; } ds[16]; int nds;
     ID3D11Buffer *vb;
+    ID3D11Query *q;
 } Worker;
 
 static int why(const char *what, const char *name);
@@ -60,7 +61,6 @@ static void release_cache(Worker *w) {
 // type 0 vertex, 1 pixel
 static Shader *get_shader(Worker *w, const char *name, int type) {
     for (int i = 0; i < w->nsh; i++) if (!strcmp(w->sh[i].name, name)) return w->sh[i].obj ? &w->sh[i] : NULL;
-    if (w->nsh == 512) release_cache(w);
     Shader *s = &w->sh[w->nsh++]; memset(s, 0, sizeof *s);
     snprintf(s->name, sizeof s->name, "%s", name);
     char p[1200]; snprintf(p, sizeof p, "%s\\%s.dxbc", shader_dir, name);
@@ -127,6 +127,7 @@ static int warm_line(Worker *w, char *line) {
         if (*s) *s++ = 0;
     }
     if (nt < 3) return 0;
+    if (w->nsh > 500) release_cache(w);   // before this line's shaders: a full cache is emptied as a whole
     Shader *vs = get_shader(w, tok[0], 0);
     Shader *ps = strcmp(tok[1], "-") ? get_shader(w, tok[1], 1) : NULL;
     if (!vs) return why("vertex shader", tok[0]);
@@ -177,36 +178,57 @@ static int warm_line(Worker *w, char *line) {
     return 1;
 }
 
-static DWORD WINAPI worker(void *arg) {
-    Worker *w = calloc(1, sizeof *w);
-    D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
-    if (FAILED(create_device(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, &fl, 1, D3D11_SDK_VERSION, &w->dev, NULL, &w->ctx))) {
-        fprintf(stderr, "d3d11warm: D3D11CreateDevice failed\n"); return 1;
+// A device keeps every pipeline it made for as long as it lives (DXVK, and the driver's in-memory cache): each worker
+// makes a new one every DEVICE_LINES combinations, so the warm-up's memory stays flat. What was compiled stays in
+// Metal's cache on disk.
+#define DEVICE_LINES 4096
+static int open_device(Worker *w) {
+    // the feature levels a Unity 2018 D3D11 player asks for: DXVK enables device features by the level it gets
+    const D3D_FEATURE_LEVEL fl[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
+    if (FAILED(create_device(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, fl, 4, D3D11_SDK_VERSION, &w->dev, NULL, &w->ctx))) {
+        fprintf(stderr, "d3d11warm: D3D11CreateDevice failed\n"); return 0;
     }
     D3D11_BUFFER_DESC bdsc = { 1 << 16, D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0 };
     ID3D11Device_CreateBuffer(w->dev, &bdsc, NULL, &w->vb);
+    D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
+    if (FAILED(ID3D11Device_CreateQuery(w->dev, &qd, &w->q))) { fprintf(stderr, "d3d11warm: CreateQuery failed\n"); return 0; }
     D3D11_VIEWPORT vp = { 0, 0, 8, 8, 0, 1 };
     ID3D11DeviceContext_RSSetViewports(w->ctx, 1, &vp);
+    return 1;
+}
+static void close_device(Worker *w) {
+    release_cache(w);
+    for (int i = 0; i < w->nrt; i++) { ID3D11RenderTargetView_Release(w->rt[i].rtv); ID3D11Texture2D_Release(w->rt[i].tex); }
+    for (int i = 0; i < w->nds; i++) { ID3D11DepthStencilView_Release(w->ds[i].dsv); ID3D11Texture2D_Release(w->ds[i].tex); }
+    w->nrt = w->nds = 0;
+    if (w->vb) ID3D11Buffer_Release(w->vb);
+    if (w->q) ID3D11Query_Release(w->q);
+    ID3D11DeviceContext_ClearState(w->ctx);
+    ID3D11DeviceContext_Release(w->ctx); ID3D11Device_Release(w->dev);
+    w->vb = NULL; w->q = NULL; w->ctx = NULL; w->dev = NULL;
+}
+static DWORD WINAPI worker(void *arg) {
+    Worker *w = calloc(1, sizeof *w);
+    if (!open_device(w)) return 1;
+    long since = 0;
     for (;;) {
+        if (since >= DEVICE_LINES) { close_device(w); if (!open_device(w)) return 1; since = 0; }
+        since += CHUNK;
         long start = (long)InterlockedIncrement(&next_chunk) - 1; start *= CHUNK;
         if (start >= nlines) break;
         long end = start + CHUNK < nlines ? start + CHUNK : nlines;
-        for (long i = start; i < end; i++) {
-            if (!warm_line(w, lines[i])) InterlockedIncrement(&failed_lines);
-            InterlockedIncrement(&done_lines);
-        }
+        long failed = 0;
+        for (long i = start; i < end; i++) if (!warm_line(w, lines[i])) failed++;
+        // wait until the device's own thread has compiled this chunk: an event query after its last draw. The
+        // progress then counts compiled combinations, and the recorded commands do not pile up.
+        ID3D11DeviceContext_End(w->ctx, (ID3D11Asynchronous *)w->q);
         ID3D11DeviceContext_Flush(w->ctx);
-    }
-    // wait for the device's own thread to have compiled everything: an event query after the last draw
-    D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 }; ID3D11Query *q = NULL;
-    if (SUCCEEDED(ID3D11Device_CreateQuery(w->dev, &qd, &q))) {
-        ID3D11DeviceContext_End(w->ctx, (ID3D11Asynchronous *)q);
         BOOL ok = FALSE;
-        while (ID3D11DeviceContext_GetData(w->ctx, (ID3D11Asynchronous *)q, &ok, sizeof ok, 0) != S_OK) Sleep(10);
-        ID3D11Query_Release(q);
+        while (ID3D11DeviceContext_GetData(w->ctx, (ID3D11Asynchronous *)w->q, &ok, sizeof ok, 0) != S_OK) Sleep(2);
+        InterlockedExchangeAdd(&failed_lines, failed);
+        InterlockedExchangeAdd(&done_lines, end - start);
     }
-    release_cache(w);
-    ID3D11DeviceContext_Release(w->ctx); ID3D11Device_Release(w->dev);
+    close_device(w);
     return 0;
 }
 
