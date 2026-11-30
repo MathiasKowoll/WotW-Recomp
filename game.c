@@ -13,12 +13,13 @@ static const RtFilePatch file_patches[] = {
 //   - no log files (DXVK writes them into the game's folder otherwise);
 //   - the pipeline recorder on: the combinations this player meets go to %LOCALAPPDATA%\dxvk\warm-plan.txt, which
 //     scripts/compile_shaders.sh compiles ahead of the next session;
-//   - at most 4 pipelines compiled at once: new pipelines are compiled beside the game (patches/dxvk/0002), and
-//     more parallel compiles take the CPU from the game, which then drops frames while they run.
+//   - at most 8 pipelines compiled at once: new pipelines are compiled beside the game (patches/dxvk/0002) and what
+//     uses them is not drawn until they are ready. 16 (DXVK's default here) took the CPU from the game, which dropped
+//     frames; 4 left the ground missing for seconds in a new area. 8 is between the two.
 static const char *const env_defaults[] = {
     "DXVK_LOG_PATH=none",
     "DXVK_WARM_RECORD=1",
-    "DXVK_CONFIG=dxvk.numCompilerThreads = 4",
+    "DXVK_CONFIG=dxvk.numCompilerThreads = 8",
     0
 };
 
