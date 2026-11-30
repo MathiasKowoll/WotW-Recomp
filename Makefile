@@ -9,7 +9,7 @@ GAME_EXE  = orig.exe
 APP_NAME  = OriWotW
 APP_DISPLAY = Ori and the Will of the Wisps
 BUNDLE_ID = io.github.mathiaskowoll.oriwotw-recomp
-GAME_SRC  = game.c cloud_ori.c
+GAME_SRC  = game.c cloud_ori.c video_quit.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 BUILD    ?= build
@@ -22,8 +22,9 @@ EXTRA_LIBS_FORCE = $(BUILD)/libunityplayer.a $(BUILD)/libgameassembly.a $(foreac
 include $(FW)/recomp.mk
 
 # The game's code is in two DLLs: Unity's player and the game's C# compiled to C++ by IL2CPP. Both prefer
-# 0x180000000 (the arm64 shared cache's range): they are translated rebased into the DLL segment.
-$(eval $(call MODULE_RULES,unityplayer,orig_unityplayer.dll,gen_unityplayer,--rebase 160000000,))
+# 0x180000000 (the arm64 shared cache's range): they are translated rebased into the DLL segment. native_unityplayer.txt
+# replaces one of Unity's functions (video_quit.c).
+$(eval $(call MODULE_RULES,unityplayer,orig_unityplayer.dll,gen_unityplayer,--rebase 160000000 --native native_unityplayer.txt,))
 $(eval $(call MODULE_RULES,gameassembly,orig_gameassembly.dll,gen_gameassembly,--rebase 162000000,))
 
 # The native plugins in oriwotw_Data/Plugins that the game loads: Wwise (the sound engine and the effect plugins it
