@@ -18,6 +18,49 @@ let setupTitle = "WotW Recomp Setup"
 let bundleID = "io.github.mathiaskowoll.oriwotw-recomp"
 let gameTitle = "Ori and the Will of the Wisps"
 let gameAppName = "OriWotW"   // the installed app: "OriWotW.app"
+let gameBundleID = "io.github.mathiaskowoll.oriwotw-recomp"   // the installed app's bundle identifier (Makefile BUNDLE_ID)
+
+// MARK: - The game must not be running while Setup replaces or removes it
+
+func runningGame() -> [NSRunningApplication] {
+    NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == gameBundleID && !$0.isTerminated }
+}
+
+// Asks the player to quit the game when it is running: Setup quits it (as Cmd-Q does; the app ends itself at the
+// latest 20 s later, and is forced after 30), or the player closes it and clicks Check Again. Returns false when the
+// player cancels.
+func ensureGameClosed() -> Bool {
+    while !runningGame().isEmpty {
+        let alert = NSAlert()
+        alert.messageText = "\(gameTitle) is running."
+        alert.informativeText = "Setup cannot continue while the game is open. Setup can quit it for you, or you can close it yourself."
+        alert.addButton(withTitle: "Quit the Game")
+        alert.addButton(withTitle: "I'll Close It")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            runningGame().forEach { $0.terminate() }
+            let start = Date()
+            while !runningGame().isEmpty && Date().timeIntervalSince(start) < 30 {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            }
+            runningGame().forEach { $0.forceTerminate() }
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        case .alertSecondButtonReturn:
+            while !runningGame().isEmpty {
+                let wait = NSAlert()
+                wait.messageText = "Close \(gameTitle), then click Check Again."
+                wait.informativeText = "Quit the game from its menu or with Cmd-Q."
+                wait.addButton(withTitle: "Check Again")
+                wait.addButton(withTitle: "Cancel")
+                if wait.runModal() != .alertFirstButtonReturn { return false }
+            }
+        default:
+            return false
+        }
+    }
+    return true
+}
 let gameFolderName = "Ori and the Will of the Wisps"
 // GameAssembly.dll (the game's code) of the releases this project supports, by SHA-256 (must match scripts/build.sh).
 let supportedReleases = [
@@ -567,7 +610,10 @@ final class Installation {
 
         try build(in: source, game: game)
 
-        // Install the app.
+        // Install the app. The game may have been started while it was building: it must be closed first.
+        var closed = true
+        DispatchQueue.main.sync { closed = ensureGameClosed() }
+        if !closed { throw InstallError.failed("\(gameTitle) is still running: it was not replaced. Run Setup again after closing it.") }
         let built = source.appendingPathComponent("build/\(gameAppName).app")
         let app = state.installedApp
         log("Output folder: \(state.installDir.path)")
@@ -654,7 +700,7 @@ func uninstall(window: NSWindow) {
     alert.addButton(withTitle: "Cancel")
     alert.alertStyle = .warning
     alert.beginSheetModal(for: window) { response in
-        guard response == .alertFirstButtonReturn else { return }
+        guard response == .alertFirstButtonReturn, ensureGameClosed() else { return }
         for app in apps {
             if (try? fm.removeItem(at: app)) == nil {
                 try? runAsAdmin("rm -rf \(q(app.path))")
@@ -791,6 +837,7 @@ final class Wizard: NSObject, NSWindowDelegate {
     @objc func goNext() {
         if finished { window.close(); return }
         guard pages[index].canLeave(), index + 1 < pages.count else { return }
+        if pages[index + 1] === installPage && !ensureGameClosed() { return }
         index += 1
         showPage()
         if pages[index] === installPage { startInstall() }
