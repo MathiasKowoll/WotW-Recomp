@@ -9,6 +9,19 @@ static const RtFilePatch file_patches[] = {
     { 0 }
 };
 
+// DXVK, for the app as for play.sh (the environment can override each):
+//   - no log files (DXVK writes them into the game's folder otherwise);
+//   - the pipeline recorder on: the combinations this player meets go to %LOCALAPPDATA%\dxvk\warm-plan.txt, which
+//     scripts/compile_shaders.sh compiles ahead of the next session;
+//   - at most 4 pipelines compiled at once: new pipelines are compiled beside the game (patches/dxvk/0002), and
+//     more parallel compiles take the CPU from the game, which then drops frames while they run.
+static const char *const env_defaults[] = {
+    "DXVK_LOG_PATH=none",
+    "DXVK_WARM_RECORD=1",
+    "DXVK_CONFIG=dxvk.numCompilerThreads = 4",
+    0
+};
+
 const RtGame rt_game = {
     .name = "Ori and the Will of the Wisps",
     .exe = "oriwotw.exe",
@@ -21,5 +34,6 @@ const RtGame rt_game = {
     .relaunch_prefix = "oriwotw",
     .computer_name = "MAC",
     .windows_env = 1,
+    .env_defaults = env_defaults,
     .file_patches = file_patches,              // Unity keeps its player log and preferences under %USERPROFILE%\AppData\LocalLow
 };

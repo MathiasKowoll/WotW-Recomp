@@ -108,7 +108,7 @@ printf '%s\n' "$GAME" > "$HOME/Library/Application Support/oriwotw-recomp/game-d
 APP="$(ls -d "$ROOT"/build/*.app | head -1)"
 echo "Built: $APP"
 
-step 7 "Compiling the shaders (30 to 60 minutes: every combination the game draws)"
+step 7 "Compiling the shaders (5 to 15 minutes: every combination the game is known to draw)"
 if [[ "${WOTW_SKIP_SHADERS:-0}" == 1 ]]; then
     echo "    skipped (WOTW_SKIP_SHADERS=1): the game compiles shaders as it goes"
 else

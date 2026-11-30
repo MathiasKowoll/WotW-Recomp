@@ -197,7 +197,8 @@ final class WelcomePage: WizardPage {
                          "You need the Windows version of the game from Steam (installed with NotProton, CrossOver or Whisky), " +
                          "Apple's Command Line Tools (Setup will offer to install them) and an internet connection. " +
                          "Building takes 15 to 40 minutes and needs about 10 GB of temporary disk space. Then Setup compiles every " +
-                         "shader the game uses, once, so it never stops to compile one while you play: another 30 to 60 minutes.\n\n" +
+                         "shader combination the game is known to use, once, so it does not stop to compile them while you play: " +
+                         "another 5 to 15 minutes.\n\n" +
                          "Click Next to continue.")
         body.textColor = .black
         let uninstall = NSButton(title: "Uninstall \(appName)…", target: nil, action: nil)

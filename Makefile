@@ -51,9 +51,11 @@ gen-plugins: $(foreach p,$(PLUGINS),gen-$(p))
 # DLLs; its Vulkan calls go to the runtime's vulkan-1.dll (KosmicKrisp). Unity loads d3d11.dll and dxgi.dll by bare
 # name, and the runtime finds them in RT_MODULE_DIR (run.sh points it at dxvk/).
 DXVK_W64 = $(BUILD)/dxvk-win64
-# The framework's DXVK patches (patches/dxvk: the pipeline recorder) are applied to its submodule first.
+# The framework's DXVK patches for Windows builds are applied to its submodule first: the pipeline recorder and
+# asynchronous pipeline compilation (patches/dxvk also holds the win32 target's native macOS build patch, not for this)
+DXVK_PATCHES = 0001-d3d11-pipeline-recorder.patch 0002-async-pipelines.patch
 dxvk-win64:
-	@for p in $(abspath $(FW))/patches/dxvk/*.patch; do \
+	@for p in $(addprefix $(abspath $(FW))/patches/dxvk/,$(DXVK_PATCHES)); do \
 	    git -C $(FW)/third_party/dxvk apply --reverse --check "$$p" 2>/dev/null && continue; \
 	    git -C $(FW)/third_party/dxvk apply "$$p" && echo "applied $$(basename $$p)" || exit 1; \
 	done
