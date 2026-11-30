@@ -1,2 +1,2 @@
-# UnityPlayer functions replaced by native code (rebased addresses; see video_quit.c)
+# UnityPlayer functions replaced by native code (rebased addresses; see quit.c)
 160a9a8f0 wotw_video_is_prepared

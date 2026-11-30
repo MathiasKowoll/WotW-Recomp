@@ -35,6 +35,7 @@ const RtGame rt_game = {
     .relaunch_prefix = "oriwotw",
     .computer_name = "MAC",
     .windows_env = 1,
+    .win32_cursors = 1,                        // Unity hides the cursor with SetCursor(NULL) in play
     .quit_timeout = 20,                        // the game's IL2CPP shutdown can wait forever on its GC finalizer thread
     .env_defaults = env_defaults,
     .file_patches = file_patches,              // Unity keeps its player log and preferences under %USERPROFILE%\AppData\LocalLow

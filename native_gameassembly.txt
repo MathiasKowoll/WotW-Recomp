@@ -1,0 +1,2 @@
+# GameAssembly functions replaced by native code (rebased addresses; see quit.c)
+162277920 wotw_il2cpp_shutdown
