@@ -69,8 +69,9 @@ echo "    $(ls "$WORK/dxbc" | wc -l | tr -d ' ') shaders, $total combinations"
 
 echo "    compiling: the Mac works hard meanwhile"
 threads=$(sysctl -n hw.ncpu)
-# RT_VK_WARM=0: the app's list of Vulkan pipelines is not written for these
-RT_VK_WARM=0 RT_RUN_MODULE="d3d11warm!WarmMain C:\\warm\\dxbc C:\\warm\\plan-here.txt $threads" DXVK_LOG_PATH=none \
+# RT_VK_WARM=0, DXVK_WARM_RECORD=0: neither the app's list of Vulkan pipelines nor the player's recording takes
+# the warm-up's own draws
+RT_VK_WARM=0 DXVK_WARM_RECORD=0 RT_RUN_MODULE="d3d11warm!WarmMain C:\\warm\\dxbc C:\\warm\\plan-here.txt $threads" DXVK_LOG_PATH=none \
     "$BIN" "$GAME/oriwotw.exe" "$GAME" 2>/dev/null | while read -r tag done all rest; do
         if [[ "$tag" == "RT-PROGRESS" ]]; then echo "==> shaders $done $all"; fi
         if [[ "$tag" == "d3d11warm:" ]]; then echo "    d3d11warm: $done $all $rest"; fi
