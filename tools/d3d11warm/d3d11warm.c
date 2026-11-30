@@ -14,6 +14,11 @@
 //     depth     enable,write,func
 //     layout    NAME,index,format,slot,offset,class,step;...
 //     strides   s0,s1,...
+//   optional key=value fields after them (lines recorded by DXVK's own recorder, d3d11_warm_record.h):
+//     t=<topology> rs=<fill,cull,ccw,depthclip,bias,msaa,aaline> st=<stencil> a2c=<0|1> sm=<sample mask, hex>
+//     gs=/hs=/ds=<shader> dsvf=<DXGI depth format>; "-" for an absent layout or strides; render target format 0 is an
+//     empty slot
+//   cs <shader>   a compute shader, dispatched once
 // Each worker thread has its own device (DXVK compiles on each device's own thread), and takes the plan in
 // contiguous chunks so that its shader cache stays small. Progress: "RT-PROGRESS <done> <total>" on stdout.
 #define COBJMACROS
@@ -58,7 +63,7 @@ static void release_cache(Worker *w) {
     for (int i = 0; i < w->nly; i++) if (w->ly[i].il) ID3D11InputLayout_Release(w->ly[i].il);
     w->nsh = w->nly = 0;
 }
-// type 0 vertex, 1 pixel
+// type 0 vertex, 1 pixel, 2 geometry, 3 hull, 4 domain, 5 compute
 static Shader *get_shader(Worker *w, const char *name, int type) {
     for (int i = 0; i < w->nsh; i++) if (!strcmp(w->sh[i].name, name)) return w->sh[i].obj ? &w->sh[i] : NULL;
     Shader *s = &w->sh[w->nsh++]; memset(s, 0, sizeof *s);
@@ -66,8 +71,15 @@ static Shader *get_shader(Worker *w, const char *name, int type) {
     char p[1200]; snprintf(p, sizeof p, "%s\\%s.dxbc", shader_dir, name);
     s->code = read_file(p, &s->size);
     if (!s->code) { why("cannot read", p); return NULL; }
-    HRESULT hr = type == 0 ? ID3D11Device_CreateVertexShader(w->dev, s->code, s->size, NULL, (ID3D11VertexShader **)&s->obj)
-                           : ID3D11Device_CreatePixelShader(w->dev, s->code, s->size, NULL, (ID3D11PixelShader **)&s->obj);
+    HRESULT hr;
+    switch (type) {
+    case 0: hr = ID3D11Device_CreateVertexShader(w->dev, s->code, s->size, NULL, (ID3D11VertexShader **)&s->obj); break;
+    case 1: hr = ID3D11Device_CreatePixelShader(w->dev, s->code, s->size, NULL, (ID3D11PixelShader **)&s->obj); break;
+    case 2: hr = ID3D11Device_CreateGeometryShader(w->dev, s->code, s->size, NULL, (ID3D11GeometryShader **)&s->obj); break;
+    case 3: hr = ID3D11Device_CreateHullShader(w->dev, s->code, s->size, NULL, (ID3D11HullShader **)&s->obj); break;
+    case 4: hr = ID3D11Device_CreateDomainShader(w->dev, s->code, s->size, NULL, (ID3D11DomainShader **)&s->obj); break;
+    default: hr = ID3D11Device_CreateComputeShader(w->dev, s->code, s->size, NULL, (ID3D11ComputeShader **)&s->obj); break;
+    }
     if (FAILED(hr)) { s->obj = NULL; char m[160]; snprintf(m, sizeof m, "hr 0x%lx", (unsigned long)hr); why("shader creation failed", m); return NULL; }
     return s;
 }
@@ -118,16 +130,52 @@ static int why(const char *what, const char *name) {   // the first failures, fo
     return 0;
 }
 static int warm_line(Worker *w, char *line) {
-    char *tok[5] = { 0 }; int nt = 0;
-    for (char *s = line; *s && nt < 5; ) {   // split at spaces (strtok is not thread-safe)
+    char *tok[16] = { 0 }; int nt = 0;
+    for (char *s = line; *s && nt < 16; ) {   // split at spaces (strtok is not thread-safe)
         while (*s == ' ' || *s == '\r') s++;
         if (!*s) break;
         tok[nt++] = s;
         while (*s && *s != ' ' && *s != '\r') s++;
         if (*s) *s++ = 0;
     }
-    if (nt < 3) return 0;
+    if (nt < 2) return 0;
     if (w->nsh > 500) release_cache(w);   // before this line's shaders: a full cache is emptied as a whole
+    if (!strcmp(tok[0], "cs")) {   // a compute shader: dispatched once
+        Shader *cs = get_shader(w, tok[1], 5);
+        if (!cs) return why("compute shader", tok[1]);
+        ID3D11DeviceContext_CSSetShader(w->ctx, (ID3D11ComputeShader *)cs->obj, NULL, 0);
+        ID3D11DeviceContext_Dispatch(w->ctx, 1, 1, 1);
+        ID3D11DeviceContext_CSSetShader(w->ctx, NULL, NULL, 0);
+        return 1;
+    }
+    if (nt < 3) return 0;
+    // key=value fields (recorded lines), and the positional layout and strides among the rest
+    char *layout = NULL, *strd = NULL; int npos = 0;
+    int topo = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, stencil = 0, a2c = 0, dsvf = 0;
+    unsigned sm = 0xffffffffu;
+    D3D11_RASTERIZER_DESC rd = { D3D11_FILL_SOLID, D3D11_CULL_BACK, FALSE, 0, 0.0f, 0.0f, TRUE, FALSE, FALSE, FALSE };
+    char *gsn = NULL, *hsn = NULL, *dsn = NULL;
+    for (int i = 3; i < nt; i++) {
+        char *eq = strchr(tok[i], '=');
+        if (!eq) { if (npos == 0) layout = tok[i]; else if (npos == 1) strd = tok[i]; npos++; continue; }
+        *eq = 0; const char *k = tok[i], *v = eq + 1;
+        if (!strcmp(k, "t")) topo = atoi(v);
+        else if (!strcmp(k, "rs")) {
+            int fm = 3, cm = 3, ccw = 0, clip = 1, bias = 0, msaa = 0, aal = 0;
+            sscanf(v, "%d,%d,%d,%d,%d,%d,%d", &fm, &cm, &ccw, &clip, &bias, &msaa, &aal);
+            rd.FillMode = fm; rd.CullMode = cm; rd.FrontCounterClockwise = ccw; rd.DepthClipEnable = clip;
+            rd.DepthBias = bias ? 1 : 0; rd.MultisampleEnable = msaa; rd.AntialiasedLineEnable = aal;
+        }
+        else if (!strcmp(k, "st")) stencil = atoi(v);
+        else if (!strcmp(k, "a2c")) a2c = atoi(v);
+        else if (!strcmp(k, "sm")) sm = (unsigned)strtoul(v, NULL, 16);
+        else if (!strcmp(k, "gs")) gsn = (char *)v;
+        else if (!strcmp(k, "hs")) hsn = (char *)v;
+        else if (!strcmp(k, "ds")) dsn = (char *)v;
+        else if (!strcmp(k, "dsvf")) dsvf = atoi(v);
+    }
+    if (layout && !strcmp(layout, "-")) layout = NULL;
+    if (strd && !strcmp(strd, "-")) strd = NULL;
     Shader *vs = get_shader(w, tok[0], 0);
     Shader *ps = strcmp(tok[1], "-") ? get_shader(w, tok[1], 1) : NULL;
     if (!vs) return why("vertex shader", tok[0]);
@@ -139,10 +187,14 @@ static int warm_line(Worker *w, char *line) {
     int samples = atoi(f[4]); if (samples < 1) samples = 1;
     ID3D11RenderTargetView *rtv[8] = { 0 }; int nrt = 0;
     for (char *s = f[0]; *s && nrt < 8; ) {
-        rtv[nrt] = get_rtv(w, atoi(s), samples); if (!rtv[nrt]) return why("render target format", s); nrt++;
+        int fmt = atoi(s);
+        rtv[nrt] = fmt ? get_rtv(w, fmt, samples) : NULL;
+        if (fmt && !rtv[nrt]) return why("render target format", s);
+        nrt++;
         char *q = strchr(s, ','); if (!q) break; s = q + 1;
     }
-    int dfmt = f[1][0] == 'D' ? DXGI_FORMAT_D32_FLOAT : f[1][0] == 'S' ? DXGI_FORMAT_D24_UNORM_S8_UINT : f[1][0] == 'T' ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : 0;
+    int dfmt = f[1][0] == 'D' ? DXGI_FORMAT_D32_FLOAT : f[1][0] == 'S' ? DXGI_FORMAT_D24_UNORM_S8_UINT : f[1][0] == 'T' ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT
+             : f[1][0] == 'X' ? dsvf : 0;
     ID3D11DepthStencilView *dsv = dfmt ? get_dsv(w, dfmt, samples) : NULL;
     if (dfmt && !dsv) return why("depth format", f[1]);
     D3D11_BLEND_DESC bd = { 0 }; int nb = 0;
@@ -155,26 +207,37 @@ static int warm_line(Worker *w, char *line) {
     }
     if (!nb) bd.RenderTarget[nb++] = (D3D11_RENDER_TARGET_BLEND_DESC){ 0, 2, 1, 1, 2, 1, 1, 15 };
     bd.IndependentBlendEnable = nb > 1;
+    bd.AlphaToCoverageEnable = a2c;
     int den = 0, dwr = 0, dfn = D3D11_COMPARISON_LESS_EQUAL; sscanf(f[3], "%d,%d,%d", &den, &dwr, &dfn);
     D3D11_DEPTH_STENCIL_DESC dd = { den, dwr ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO, dfn ? dfn : D3D11_COMPARISON_ALWAYS };
-    ID3D11BlendState *bs = NULL; ID3D11DepthStencilState *ds = NULL;
+    if (stencil) {
+        dd.StencilEnable = TRUE; dd.StencilReadMask = dd.StencilWriteMask = 0xff;
+        dd.FrontFace = dd.BackFace = (D3D11_DEPTH_STENCILOP_DESC){ D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_ALWAYS };
+    }
+    ID3D11BlendState *bs = NULL; ID3D11DepthStencilState *ds = NULL; ID3D11RasterizerState *rs = NULL;
     if (FAILED(ID3D11Device_CreateBlendState(w->dev, &bd, &bs))) return why("blend state", f[2]);
     if (FAILED(ID3D11Device_CreateDepthStencilState(w->dev, &dd, &ds))) { ID3D11BlendState_Release(bs); return 0; }
-    ID3D11InputLayout *il = nt > 3 ? get_layout(w, vs, tok[3]) : NULL;
+    if (FAILED(ID3D11Device_CreateRasterizerState(w->dev, &rd, &rs))) rs = NULL;
+    Shader *gs = gsn ? get_shader(w, gsn, 2) : NULL, *hs = hsn ? get_shader(w, hsn, 3) : NULL, *dsh = dsn ? get_shader(w, dsn, 4) : NULL;
+    ID3D11InputLayout *il = layout ? get_layout(w, vs, layout) : NULL;
     UINT strides[16] = { 0 }, offs[16] = { 0 }; ID3D11Buffer *vbs[16]; int ns = 0;
-    if (nt > 4) for (char *s = tok[4]; *s && ns < 16; ) { strides[ns] = (UINT)atoi(s); vbs[ns] = w->vb; ns++; char *q = strchr(s, ','); if (!q) break; s = q + 1; }
+    if (strd) for (char *s = strd; *s && ns < 16; ) { strides[ns] = (UINT)atoi(s); vbs[ns] = w->vb; ns++; char *q = strchr(s, ','); if (!q) break; s = q + 1; }
 
     ID3D11DeviceContext *c = w->ctx;
     ID3D11DeviceContext_OMSetRenderTargets(c, nrt, rtv, dsv);
-    ID3D11DeviceContext_OMSetBlendState(c, bs, NULL, 0xffffffff);
+    ID3D11DeviceContext_OMSetBlendState(c, bs, NULL, sm);
     ID3D11DeviceContext_OMSetDepthStencilState(c, ds, 0);
+    ID3D11DeviceContext_RSSetState(c, rs);
     ID3D11DeviceContext_IASetInputLayout(c, il);
-    ID3D11DeviceContext_IASetPrimitiveTopology(c, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_IASetPrimitiveTopology(c, topo);
+    ID3D11DeviceContext_GSSetShader(c, gs ? (ID3D11GeometryShader *)gs->obj : NULL, NULL, 0);
+    ID3D11DeviceContext_HSSetShader(c, hs ? (ID3D11HullShader *)hs->obj : NULL, NULL, 0);
+    ID3D11DeviceContext_DSSetShader(c, dsh ? (ID3D11DomainShader *)dsh->obj : NULL, NULL, 0);
     if (ns) ID3D11DeviceContext_IASetVertexBuffers(c, 0, ns, vbs, strides, offs);
     ID3D11DeviceContext_VSSetShader(c, (ID3D11VertexShader *)vs->obj, NULL, 0);
     ID3D11DeviceContext_PSSetShader(c, ps ? (ID3D11PixelShader *)ps->obj : NULL, NULL, 0);
     ID3D11DeviceContext_Draw(c, 3, 0);
-    ID3D11BlendState_Release(bs); ID3D11DepthStencilState_Release(ds);
+    ID3D11BlendState_Release(bs); ID3D11DepthStencilState_Release(ds); if (rs) ID3D11RasterizerState_Release(rs);
     return 1;
 }
 

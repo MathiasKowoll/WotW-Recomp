@@ -51,7 +51,12 @@ gen-plugins: $(foreach p,$(PLUGINS),gen-$(p))
 # DLLs; its Vulkan calls go to the runtime's vulkan-1.dll (KosmicKrisp). Unity loads d3d11.dll and dxgi.dll by bare
 # name, and the runtime finds them in RT_MODULE_DIR (run.sh points it at dxvk/).
 DXVK_W64 = $(BUILD)/dxvk-win64
+# The framework's DXVK patches (patches/dxvk: the pipeline recorder) are applied to its submodule first.
 dxvk-win64:
+	@for p in $(abspath $(FW))/patches/dxvk/*.patch; do \
+	    git -C $(FW)/third_party/dxvk apply --reverse --check "$$p" 2>/dev/null && continue; \
+	    git -C $(FW)/third_party/dxvk apply "$$p" && echo "applied $$(basename $$p)" || exit 1; \
+	done
 	@test -d $(DXVK_W64) || meson setup $(DXVK_W64) $(FW)/third_party/dxvk --cross-file $(FW)/third_party/dxvk/build-win64.txt \
 	    --buildtype=release -Denable_d3d8=false -Denable_d3d9=false -Denable_d3d10=false
 	ninja -C $(DXVK_W64)
