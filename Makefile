@@ -13,6 +13,9 @@ GAME_SRC  = game.c
 NATIVE    = native.txt
 PATCHES   = patches.txt
 BUILD    ?= build
+# the app carries DXVK's DLLs (their translated code is linked in; the runtime maps the files for their data):
+# Contents/Resources/modules, where the runtime looks when RT_MODULE_DIR is not set
+APP_FLAGS = --resource dxvk=modules
 # the two translated DLLs below, linked whole (set before recomp.mk: its link rule lists them as prerequisites)
 PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface msspatial dxgi d3d11
 EXTRA_LIBS_FORCE = $(BUILD)/libunityplayer.a $(BUILD)/libgameassembly.a $(foreach p,$(PLUGINS),$(BUILD)/lib$(p).a)
