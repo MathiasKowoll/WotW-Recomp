@@ -1,7 +1,7 @@
 #!/bin/zsh
 # A quick test of the shader warm-up: compiles every recorded combination (scripts/compile_shaders.sh), then starts
 # the game (play.sh, which keeps recording new ones). When you quit the game, it says how many pipelines still had
-# to be compiled while you played (each one a stutter) and how long they took.
+# to be compiled while you played and how many seconds had a slow frame.
 cd "$(dirname "$0")"
 G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
 pgrep -f "build/boot orig.exe" >/dev/null && { echo "the game is already running: quit it first"; exit 1; }
@@ -12,7 +12,8 @@ SIG="$PWD/runs/try-sig.txt"; mkdir -p runs; : > "$SIG"
 RT_VK_SIG="$SIG" ./play.sh "$@"
 echo
 echo "== result"
-awk '{ n++; if ($1 > 50) { slow++; t += $1; if ($1 > w) w = $1 } }
-     END { printf "pipelines created while playing: %d\ncompiled on the spot (over 50 ms, a stutter): %d", n, slow;
-           if (slow) printf ", %.1f s in all, the longest %.0f ms", t / 1000, w; printf "\n" }' "$SIG"
-grep '\[fps\]' runs/run.rt.log | tail -5
+# Pipelines are compiled beside the game (DXVK's async patch), so a slow compile is no longer a stutter by itself:
+# what shows is the frame time. Each [fps] line covers about a second of play.
+awk '{ n++; if ($1 > 50) slow++ } END { printf "pipelines created while playing: %d, of them compiled from scratch (over 50 ms): %d\n", n, slow }' "$SIG"
+grep '\[fps\]' runs/run.rt.log | awk '{ w = $8 + 0; n++; if (w > 100) big++; else if (w > 50) small++ }
+     END { printf "seconds of play: %d; with a frame over 100 ms (a visible hitch): %d; with one of 50-100 ms: %d\n", n, big, small }'
