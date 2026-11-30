@@ -17,7 +17,7 @@ BUILD    ?= build
 # Contents/Resources/modules, where the runtime looks when RT_MODULE_DIR is not set
 APP_FLAGS = --resource dxvk=modules
 # the two translated DLLs below, linked whole (set before recomp.mk: its link rule lists them as prerequisites)
-PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface msspatial dxgi d3d11
+PLUGINS   = akconvolutionreverb akflanger akguitardistortion akharmonizer akpitchshifter akrecorder aksoundengine akstereodelay aksynthone aktimestretch aktremolo xinputinterface msspatial dxgi d3d11 d3d11warm
 EXTRA_LIBS_FORCE = $(BUILD)/libunityplayer.a $(BUILD)/libgameassembly.a $(foreach p,$(PLUGINS),$(BUILD)/lib$(p).a)
 include $(FW)/recomp.mk
 
@@ -59,3 +59,10 @@ dxvk-win64:
 .PHONY: dxvk-win64
 $(eval $(call MODULE_RULES,dxgi,dxvk/dxgi.dll,gen_dxgi,--rebase 167600000,))
 $(eval $(call MODULE_RULES,d3d11,dxvk/d3d11.dll,gen_d3d11,--rebase 168600000,))
+
+# The shader warm-up (tools/d3d11warm): our own Windows DLL, translated like DXVK and run inside the app instead of
+# the game (RT_RUN_MODULE), so the pipelines it compiles land in the app's own Metal shader cache.
+dxvk/d3d11warm.dll: tools/d3d11warm/d3d11warm.c
+	@mkdir -p dxvk
+	x86_64-w64-mingw32-gcc -O2 -Wall -Wno-missing-braces -shared -static-libgcc -o $@ $<
+$(eval $(call MODULE_RULES,d3d11warm,dxvk/d3d11warm.dll,gen_d3d11warm,--rebase 169800000,))
