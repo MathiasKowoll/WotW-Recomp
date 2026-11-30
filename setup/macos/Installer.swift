@@ -26,31 +26,29 @@ func runningGame() -> [NSRunningApplication] {
     NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == gameBundleID && !$0.isTerminated }
 }
 
-// Asks the player to quit the game when it is running: Setup quits it (as Cmd-Q does; the app ends itself at the
-// latest 20 s later, and is forced after 30), or the player closes it and clicks Check Again. Returns false when the
+// Asks the player to quit an app Setup must not work around (the game while it is replaced or removed, Steam while
+// its settings are changed): Setup quits it, or the player closes it and clicks Check Again. Returns false when the
 // player cancels.
-func ensureGameClosed() -> Bool {
-    while !runningGame().isEmpty {
+func ensureClosed(_ name: String, why: String, running: () -> Bool, quit: () -> Void, force: (() -> Void)? = nil) -> Bool {
+    while running() {
         let alert = NSAlert()
-        alert.messageText = "\(gameTitle) is running."
-        alert.informativeText = "Setup cannot continue while the game is open. Setup can quit it for you, or you can close it yourself."
-        alert.addButton(withTitle: "Quit the Game")
+        alert.messageText = "\(name) is running."
+        alert.informativeText = why + " Setup can quit it for you, or you can close it yourself."
+        alert.addButton(withTitle: "Quit \(name)")
         alert.addButton(withTitle: "I'll Close It")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            runningGame().forEach { $0.terminate() }
+            quit()
             let start = Date()
-            while !runningGame().isEmpty && Date().timeIntervalSince(start) < 30 {
+            while running() && Date().timeIntervalSince(start) < 30 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.25))
             }
-            runningGame().forEach { $0.forceTerminate() }
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            if running(), let force = force { force(); RunLoop.current.run(until: Date().addingTimeInterval(1)) }
         case .alertSecondButtonReturn:
-            while !runningGame().isEmpty {
+            while running() {
                 let wait = NSAlert()
-                wait.messageText = "Close \(gameTitle), then click Check Again."
-                wait.informativeText = "Quit the game from its menu or with Cmd-Q."
+                wait.messageText = "Close \(name), then click Check Again."
                 wait.addButton(withTitle: "Check Again")
                 wait.addButton(withTitle: "Cancel")
                 if wait.runModal() != .alertFirstButtonReturn { return false }
@@ -60,6 +58,22 @@ func ensureGameClosed() -> Bool {
         }
     }
     return true
+}
+
+// The game: quit as with Cmd-Q (it ends itself at the latest 20 s later), forced after 30 s.
+func ensureGameClosed() -> Bool {
+    ensureClosed(gameTitle, why: "Setup cannot replace or remove the game while it is open.",
+                 running: { !runningGame().isEmpty },
+                 quit: { runningGame().forEach { $0.terminate() } },
+                 force: { runningGame().forEach { $0.forceTerminate() } })
+}
+
+// Steam rewrites its settings while it runs, so it must be closed while Setup adds the game to its library or to
+// NightSight Recomp. Never forced: Steam may be downloading or syncing.
+func ensureSteamClosed() -> Bool {
+    ensureClosed("Steam", why: "Setup adds \(gameTitle) to Steam, and Steam must be closed while its settings change.",
+                 running: { steamRunning() },
+                 quit: { _ = try? runTool("/usr/bin/osascript", ["-e", "tell application \"Steam\" to quit"], quiet: true) })
 }
 let gameFolderName = "Ori and the Will of the Wisps"
 // GameAssembly.dll (the game's code) of the releases this project supports, by SHA-256 (must match scripts/build.sh).
@@ -74,6 +88,8 @@ final class InstallState {
     var desktopShortcut = true
     var steamShortcut = true
     var steamPlay = false   // NightSight Recomp, the Steam Play tool (needs NotProton); opt-in
+    var reopenSteam = false   // Steam was open when Setup started and was closed for it: started again at the end
+    var usesSteam: Bool { steamShortcut || steamPlay }
     var gameApp: URL?   // the game folder (contains oriwotw.exe)
     var release: String?   // "Steam", once the game folder is checked
 
@@ -640,27 +656,29 @@ final class Installation {
             }
         }
 
-        if state.steamShortcut {
-            log("Adding \(gameAppName) to the Steam library")
-            _ = try? runTool("/usr/bin/python3", [source.appendingPathComponent("tools/steam_shortcut.py").path, "--app", app.path, "--restart-steam"], quiet: true)
+        // Steam was closed before the build (the player agreed); it may have been opened again since
+        var steamClosed = true
+        if state.usesSteam && steamRunning() {
+            state.reopenSteam = true   // closed again below: started again at the end
+            DispatchQueue.main.sync { steamClosed = ensureSteamClosed() }
+            if !steamClosed { log("Steam is still running: \(gameTitle) was not added to Steam. Run Setup again to add it.") }
         }
 
-        if state.steamPlay {
-            // Steam rewrites its settings while it runs, so it is quit while NSR changes them
-            let steamWasRunning = steamRunning()
-            if steamWasRunning {
-                log("Quitting Steam while NightSight Recomp updates its Steam Play settings")
-                _ = try? runTool("/usr/bin/osascript", ["-e", "tell application \"Steam\" to quit"], quiet: true)
-                for _ in 0..<60 where steamRunning() { Thread.sleep(forTimeInterval: 0.5) }
-            }
+        if state.steamShortcut && steamClosed {
+            log("Adding \(gameAppName) to the Steam library")
+            _ = try? runTool("/usr/bin/python3", [source.appendingPathComponent("tools/steam_shortcut.py").path, "--app", app.path], quiet: true)
+        }
+
+        if state.steamPlay && steamClosed {
             log("Registering with NightSight Recomp, the Steam Play tool")
             let nsr = source.appendingPathComponent("framework/tools/nsr.py").path
             _ = try? runTool("/usr/bin/python3", [nsr, "install"], quiet: true)
             _ = try? runTool("/usr/bin/python3", [nsr, "add"] + nsrGameArgs + ["--app", app.path], quiet: true)
-            if steamWasRunning {
-                log("Starting Steam again")
-                _ = try? runTool("/usr/bin/open", ["-a", "Steam"], quiet: true)
-            }
+        }
+
+        if state.reopenSteam && steamClosed {
+            log("Starting Steam again")
+            _ = try? runTool("/usr/bin/open", ["-a", "Steam"], quiet: true)
         }
 
         // The translated code is only needed while building.
@@ -837,7 +855,14 @@ final class Wizard: NSObject, NSWindowDelegate {
     @objc func goNext() {
         if finished { window.close(); return }
         guard pages[index].canLeave(), index + 1 < pages.count else { return }
-        if pages[index + 1] === installPage && !ensureGameClosed() { return }
+        if pages[index + 1] === installPage {
+            guard ensureGameClosed() else { return }
+            if state.usesSteam {
+                let wasOpen = steamRunning()
+                guard ensureSteamClosed() else { return }
+                state.reopenSteam = wasOpen
+            }
+        }
         index += 1
         showPage()
         if pages[index] === installPage { startInstall() }
