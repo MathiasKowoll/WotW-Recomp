@@ -3,7 +3,9 @@
 # the game (play.sh, which keeps recording new ones). When you quit the game, it says how many pipelines still had
 # to be compiled while you played and how many seconds had a slow frame.
 cd "$(dirname "$0")"
-G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
+# the game folder: ORI_GAME, or the one build.sh (or the installer) recorded
+G="${ORI_GAME:-$(cat "$HOME/Library/Application Support/oriwotw-recomp/game-dir.txt" 2>/dev/null)}"
+[[ -d "$G" ]] || { echo "set ORI_GAME to the game's folder (steamapps/common/Ori and the Will of the Wisps)"; exit 1; }
 pgrep -f "build/boot orig.exe" >/dev/null && { echo "the game is already running: quit it first"; exit 1; }
 echo "== compiling the recorded shader combinations"
 scripts/compile_shaders.sh build/boot "$G" | grep -v '^==> shaders' || exit 1

@@ -2,7 +2,9 @@
 # Start the port from the build folder against the Steam copy, for at most $1 seconds (default 90); extra arguments
 # go to the game. Output: runs/<name>.out (stdout and stderr) and ~/Library/Logs/OriWotW-recomp.log (runtime log).
 cd "$(dirname "$0")"
-G="/Volumes/Crucial X8/SteamLibraryCross/steamapps/common/Ori and the Will of the Wisps"
+# the game folder: ORI_GAME, or the one build.sh (or the installer) recorded
+G="${ORI_GAME:-$(cat "$HOME/Library/Application Support/oriwotw-recomp/game-dir.txt" 2>/dev/null)}"
+[[ -d "$G" ]] || { echo "set ORI_GAME to the game's folder (steamapps/common/Ori and the Will of the Wisps)"; exit 1; }
 limit=${1:-90}; shift; name=${RUN_NAME:-run}
 mkdir -p runs
 export DXVK_LOG_PATH="${DXVK_LOG_PATH:-none}"   # DXVK writes its logs next to the exe otherwise: the Steam folder

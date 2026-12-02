@@ -362,7 +362,7 @@ final class ComponentsPage: WizardPage {
         steam.state = state.steamShortcut ? .on : .off
         steam.target = self
         steam.action = #selector(changed)
-        steam.onHover = { [weak self] in self?.desc.stringValue = "Add the game to your Steam for Mac library, so it can be started from Steam (Steam restarts once)" }
+        steam.onHover = { [weak self] in self?.desc.stringValue = "Add the game to your Steam for Mac library, so it can be started from Steam (Setup asks you to quit Steam first)" }
 
         steamPlay.state = state.steamPlay ? .on : .off
         steamPlay.target = self
