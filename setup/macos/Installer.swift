@@ -847,14 +847,21 @@ final class Wizard: NSObject, NSWindowDelegate {
     }
 
     @objc func goBack() {
-        guard index > 0 else { return }
+        guard index > 0, !leaving else { return }
         index -= 1
         showPage()
     }
 
+    // Set while goNext waits for the game or Steam to quit: those waits run the event loop, so a second click on
+    // Install (or Back) would otherwise be handled inside the first one and start the installation twice.
+    var leaving = false
+
     @objc func goNext() {
         if finished { window.close(); return }
-        guard pages[index].canLeave(), index + 1 < pages.count else { return }
+        guard !leaving, pages[index].canLeave(), index + 1 < pages.count else { return }
+        leaving = true
+        next.isEnabled = false; back.isEnabled = false
+        defer { leaving = false; back.isEnabled = true; if !installing { next.isEnabled = true } }
         if pages[index + 1] === installPage {
             guard ensureGameClosed() else { return }
             if state.usesSteam {
