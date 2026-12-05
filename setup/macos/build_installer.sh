@@ -82,9 +82,17 @@ fi
 SIGN_ID="${SIGN_ID:--}"
 SIGN_OPTS=()
 [[ "${SIGN_ID}" != "-" ]] && SIGN_OPTS=(--options runtime --timestamp)
+# Notarization checks every Mach-O in the DMG, the prebuilt libraries in source/ too, so they are signed first. The
+# build signs its own copies again (ad hoc) when it puts them in the app.
+if [[ "${SIGN_ID}" != "-" ]]; then
+    for lib in "${SRC}"/prebuilt/*/*.dylib; do codesign --force --sign "${SIGN_ID}" "${SIGN_OPTS[@]}" "${lib}"; done
+fi
 codesign --force --sign "${SIGN_ID}" "${SIGN_OPTS[@]+"${SIGN_OPTS[@]}"}" "${INSTALLER}"
 
 [[ -f "${ROOT}/LICENSE" ]] && cp "${ROOT}/LICENSE" "${STAGE}/dmg/License.txt"
 rm -f "${DMG}"
 hdiutil create -volname "${APP_NAME}" -srcfolder "${STAGE}/dmg" -ov -format UDZO "${DMG}" >/dev/null
+[[ "${SIGN_ID}" != "-" ]] && codesign --sign "${SIGN_ID}" --timestamp "${DMG}"
 echo "Created ${DMG}"
+# With SIGN_ID set, notarize and staple it:
+#   xcrun notarytool submit "${DMG}" --keychain-profile <profile> --wait && xcrun stapler staple "${DMG}"

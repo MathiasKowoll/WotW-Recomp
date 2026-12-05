@@ -22,9 +22,7 @@ your Mac from your own copy.
 ## Install
 
 Download `WotW-Recomp-macOS.dmg` from [Releases](https://github.com/MathiasKowoll/WotW-Recomp/releases), open it and
-run **Install WotW Recomp**. The DMG is not notarized by Apple yet, so macOS refuses to open the installer the first
-time. Either allow it in System Settings › Privacy & Security (Open Anyway), or clear the download's quarantine before
-opening the DMG: `xattr -d com.apple.quarantine ~/Downloads/WotW-Recomp-macOS.dmg`.
+run **Install WotW Recomp**. The DMG and the installer are signed with Developer ID and notarized by Apple.
 
 The installer asks:
 
